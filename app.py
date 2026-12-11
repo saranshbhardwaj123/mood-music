@@ -1,14 +1,12 @@
 # AI-Based Mood Detection and Hindi Music Recommendation System
 # Run with:  python -m streamlit run app.py
 
-import math
-import random
-import re
-from collections import Counter
 from urllib.parse import quote_plus
 
 import pandas as pd
 import streamlit as st
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
 
 # ---------------------------------------------------------------
 # 1. TRAINING DATA (English + Roman Hinglish sentences for 7 moods)
@@ -81,179 +79,263 @@ STOP_WORDS = [
 ]
 
 # ---------------------------------------------------------------
-# 2. MOOD DETAILS: emoji, message and 3 songs
-#    Paste a YouTube video link inside "" for each song.
+# 2. MOOD DETAILS: emoji, message and 5 songs
+#    Each song has a YouTube link. Change it here if a video does not play.
 # ---------------------------------------------------------------
 MOODS = {
     "Sad": {
         "emoji": "😢",
         "message": "It's okay to feel low. Better days are coming.",
         "songs": [
-            {"name": "Channa Mereya (Ae Dil Hai Mushkil)", "link": ""},
-            {"name": "Agar Tum Saath Ho (Tamasha)", "link": ""},
-            {"name": "Tujhe Bhula Diya (Anjaana Anjaani)", "link": ""},
+            {"name": "Channa Mereya (Ae Dil Hai Mushkil)", "link": "https://www.youtube.com/watch?v=284Ov7ysmfA"},
+            {"name": "Agar Tum Saath Ho (Tamasha)", "link": "https://www.youtube.com/watch?v=xRb8hxwN5zc"},
+            {"name": "Tujhe Bhula Diya (Anjaana Anjaani)", "link": "https://www.youtube.com/watch?v=4zkI8GqYLSQ"},
+            {"name": "Phir Bhi Tumko Chaahunga (Half Girlfriend)", "link": "https://www.youtube.com/watch?v=yPVdYMH-g-0"},
+            {"name": "Hamari Adhuri Kahani (Hamari Adhuri Kahani)", "link": "https://www.youtube.com/watch?v=w-WJY5zGItk"},
         ],
     },
     "Romantic": {
         "emoji": "❤️",
         "message": "Love is in the air. Enjoy the moment!",
         "songs": [
-            {"name": "Tum Hi Ho (Aashiqui 2)", "link": ""},
-            {"name": "Raabta (Agent Vinod)", "link": ""},
-            {"name": "Pehla Nasha (Jo Jeeta Wohi Sikandar)", "link": ""},
+            {"name": "Tum Hi Ho (Aashiqui 2)", "link": "https://www.youtube.com/watch?v=IJq0yyWug1k"},
+            {"name": "Raabta (Agent Vinod)", "link": "https://www.youtube.com/watch?v=zlt38OOqwDc"},
+            {"name": "Pehla Nasha (Jo Jeeta Wohi Sikandar)", "link": "https://www.youtube.com/watch?v=LzXLcKbbDTw"},
+            {"name": "Tum Se Hi (Jab We Met)", "link": "https://www.youtube.com/watch?v=mt9xg0mmt28"},
+            {"name": "Kesariya (Brahmastra)", "link": "https://www.youtube.com/watch?v=50M10TAjc7E"},
         ],
     },
     "Happy": {
         "emoji": "😊",
         "message": "Keep smiling and spread the happiness!",
         "songs": [
-            {"name": "Love You Zindagi (Dear Zindagi)", "link": ""},
-            {"name": "Gallan Goodiyaan (Dil Dhadakne Do)", "link": ""},
-            {"name": "Aal Izz Well (3 Idiots)", "link": ""},
+            {"name": "Love You Zindagi (Dear Zindagi)", "link": "https://www.youtube.com/watch?v=kZn1tJO4woM"},
+            {"name": "Gallan Goodiyaan (Dil Dhadakne Do)", "link": "https://www.youtube.com/watch?v=jCEdTq3j-0U"},
+            {"name": "Aal Izz Well (3 Idiots)", "link": "https://www.youtube.com/watch?v=uz9QHe9bqjE"},
+            {"name": "Matargashti (Tamasha)", "link": "https://www.youtube.com/watch?v=6vKucgAeF_Q"},
+            {"name": "Dil Dhadakne Do (Zindagi Na Milegi Dobara)", "link": "https://www.youtube.com/watch?v=WuMWwPHTSoY"},
         ],
     },
     "Dance": {
         "emoji": "💃",
         "message": "Turn up the music and move your feet!",
         "songs": [
-            {"name": "Badtameez Dil (Yeh Jawaani Hai Deewani)", "link": ""},
-            {"name": "London Thumakda (Queen)", "link": ""},
-            {"name": "Kala Chashma (Baar Baar Dekho)", "link": ""},
+            {"name": "Badtameez Dil (Yeh Jawaani Hai Deewani)", "link": "https://www.youtube.com/watch?v=II2EO3Nw4m0"},
+            {"name": "London Thumakda (Queen)", "link": "https://www.youtube.com/watch?v=udra3Mfw2oo"},
+            {"name": "Kala Chashma (Baar Baar Dekho)", "link": "https://www.youtube.com/watch?v=kMCQA7y2bfc"},
+            {"name": "Nagada Sang Dhol (Ram Leela)", "link": "https://www.youtube.com/watch?v=3X7x4Ye-tqo"},
+            {"name": "Kar Gayi Chull (Kapoor and Sons)", "link": "https://www.youtube.com/watch?v=-sWXx1mbgtU"},
         ],
     },
     "Relaxed": {
         "emoji": "😌",
         "message": "Take a deep breath and enjoy the calm.",
         "songs": [
-            {"name": "Iktara (Wake Up Sid)", "link": ""},
-            {"name": "Kun Faya Kun (Rockstar)", "link": ""},
-            {"name": "Khaabon Ke Parinday (Zindagi Na Milegi Dobara)", "link": ""},
+            {"name": "Iktara (Wake Up Sid)", "link": "https://www.youtube.com/watch?v=_DQxbGZz54Q"},
+            {"name": "Kun Faya Kun (Rockstar)", "link": "https://www.youtube.com/watch?v=tR2RqqoWqH4"},
+            {"name": "Khaabon Ke Parinday (Zindagi Na Milegi Dobara)", "link": "https://www.youtube.com/watch?v=cscdqZUdgCk"},
+            {"name": "Shaam (Aisha)", "link": "https://www.youtube.com/watch?v=fFyXcX-s0C8"},
+            {"name": "Kabira (Yeh Jawaani Hai Deewani)", "link": "https://www.youtube.com/watch?v=2cyAzr9LbvM"},
         ],
     },
     "Motivated": {
         "emoji": "💪",
         "message": "You can do it. Keep going!",
         "songs": [
-            {"name": "Zinda (Bhaag Milkha Bhaag)", "link": ""},
-            {"name": "Chak De India (Chak De! India)", "link": ""},
-            {"name": "Kar Har Maidaan Fateh (Sanju)", "link": ""},
+            {"name": "Zinda (Bhaag Milkha Bhaag)", "link": "https://www.youtube.com/watch?v=fP6MNznzVcQ"},
+            {"name": "Chak De India (Chak De! India)", "link": "https://www.youtube.com/watch?v=OQVU_cJdxxU"},
+            {"name": "Kar Har Maidaan Fateh (Sanju)", "link": "https://www.youtube.com/watch?v=9iIX4PBplAY"},
+            {"name": "Lakshya (Lakshya)", "link": "https://www.youtube.com/watch?v=8DMF0U6xV78"},
+            {"name": "Dangal (Dangal)", "link": "https://www.youtube.com/watch?v=jMfvlh0tjyo"},
         ],
     },
     "Adventure": {
         "emoji": "🏔️",
         "message": "New places are waiting. Start exploring!",
         "songs": [
-            {"name": "Ilahi (Yeh Jawaani Hai Deewani)", "link": ""},
-            {"name": "Safarnama (Tamasha)", "link": ""},
-            {"name": "Phir Se Ud Chala (Rockstar)", "link": ""},
+            {"name": "Ilahi (Yeh Jawaani Hai Deewani)", "link": "https://www.youtube.com/watch?v=fdubeMFwuGs"},
+            {"name": "Safarnama (Tamasha)", "link": "https://www.youtube.com/watch?v=7mTDBsdfw88"},
+            {"name": "Phir Se Ud Chala (Rockstar)", "link": "https://www.youtube.com/watch?v=2mWaqsC3U7k"},
+            {"name": "Sooraj Ki Baahon Mein (Zindagi Na Milegi Dobara)", "link": "https://www.youtube.com/watch?v=MqCJdSKQ7qA"},
+            {"name": "Yun Hi Chala Chal (Swades)", "link": "https://www.youtube.com/watch?v=259wjv5-5NE"},
         ],
     },
 }
 
+# Theme for each mood: (background color, button color, decoration)
+SKY_THEME = ("#d6efff", "#9edcff", "🎵 ☁️ 🎵")
+THEMES = {
+    "Sad": ("#e1e9fa", "#bdcff5", "🌧️ ☁️ 🌧️"),
+    "Romantic": ("#ffe3e8", "#ffb3c4", "💕 🌹 💕"),
+    "Happy": ("#fff6c9", "#ffe066", "☀️ 🌼 ☀️"),
+    "Dance": ("#f0e6ff", "#d6bfff", "🪩 💃 🪩"),
+    "Relaxed": ("#dcf8f4", "#a5eadf", "🍃 🌊 🍃"),
+    "Motivated": ("#ffead6", "#ffc999", "🔥 🏆 🔥"),
+    "Adventure": ("#e3f7e0", "#b5e8ad", "🌲 🏔️ 🌲"),
+}
+
 
 # ---------------------------------------------------------------
-# 3. MULTINOMIAL NAIVE BAYES (written in pure Python)
+# 3. TRAIN THE MODEL (runs only once)
 # ---------------------------------------------------------------
-ALPHA = 0.5  # smoothing: stops a probability from becoming zero
-
-
-def get_words(text):
-    """Make text lowercase, split it into words and remove common words."""
-    words = re.findall(r"\b\w\w+\b", text.lower())  # words of 2+ letters
-    return [word for word in words if word not in STOP_WORDS]
-
-
 @st.cache_resource
 def train_model():
-    word_counts = {}  # how often each word appears in each mood
-    vocabulary = set()  # all different words in the training data
+    sentences = []
+    labels = []
+    for mood, examples in TRAINING_DATA.items():
+        for sentence in examples:
+            sentences.append(sentence)
+            labels.append(mood)
 
-    for mood, sentences in TRAINING_DATA.items():
-        word_counts[mood] = Counter()
-        for sentence in sentences:
-            words = get_words(sentence)
-            word_counts[mood].update(words)
-            vocabulary.update(words)
+    vectorizer = CountVectorizer(stop_words=STOP_WORDS)  # text -> word counts
+    X = vectorizer.fit_transform(sentences)
 
-    return word_counts, vocabulary
+    model = MultinomialNB(alpha=0.5)  # learns which words belong to which mood
+    model.fit(X, labels)
+    return vectorizer, model
 
 
 def predict_mood(text):
     """Return the mood name, or None if the text is not understood."""
-    word_counts, vocabulary = train_model()
+    vectorizer, model = train_model()
+    X = vectorizer.transform([text])
 
-    # keep only the words that the model knows
-    words = [word for word in get_words(text) if word in vocabulary]
-    if not set(words) - {"not", "nahi"}:  # "not"/"nahi" alone mean nothing
+    # words from the text that the model knows ("not"/"nahi" alone mean nothing)
+    known = set(vectorizer.inverse_transform(X)[0]) - {"not", "nahi"}
+    if not known:
         return None
 
-    total_sentences = sum(len(s) for s in TRAINING_DATA.values())
-    scores = {}
-    for mood, counts in word_counts.items():
-        # start with how common this mood is: P(mood)
-        score = math.log(len(TRAINING_DATA[mood]) / total_sentences)
-        total_words = sum(counts.values())
-        # add P(word | mood) for every word (logs let us add, not multiply)
-        for word in words:
-            probability = (counts[word] + ALPHA) / (total_words + ALPHA * len(vocabulary))
-            score += math.log(probability)
-        scores[mood] = score
-
-    # on a tie, the first mood in A-Z order wins
-    best_mood = max(sorted(scores), key=lambda mood: round(scores[mood], 9))
-
-    # turn the scores into probabilities between 0 and 1
-    highest = scores[best_mood]
-    total = sum(math.exp(score - highest) for score in scores.values())
-    if 1 / total < 0.30:  # model is not sure enough
+    probabilities = model.predict_proba(X)[0]
+    if probabilities.max() < 0.30:  # model is not sure enough
         return None
 
-    return best_mood
+    return model.classes_[probabilities.argmax()]
 
 
 # ---------------------------------------------------------------
-# 4. SHOW SONG CARDS AND VIDEO PLAYER
+# 4. SMALL HELPER FUNCTIONS
 # ---------------------------------------------------------------
-def show_songs(mood, key):
-    songs = MOODS[mood]["songs"]
+def all_songs():
+    return [song for info in MOODS.values() for song in info["songs"]]
 
-    columns = st.columns(3)
-    for column, song in zip(columns, songs):
-        column.markdown(
-            f'<div class="card">🎵<br>{song["name"]}</div>', unsafe_allow_html=True
+
+def cover(song):
+    """Picture of the YouTube video, used like an album cover."""
+    video_id = song["link"].split("v=")[-1]
+    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+
+def note(text):
+    st.markdown(f'<div class="note">{text}</div>', unsafe_allow_html=True)
+
+
+# These functions run when a button is clicked
+def play(song):
+    st.session_state.playing = song
+
+
+def toggle_like(name):
+    liked = st.session_state.liked
+    if name in liked:
+        liked.remove(name)
+    else:
+        liked.append(name)
+
+
+def switch_mood(mood):
+    st.session_state.mood = mood
+    st.session_state.playing = None
+
+
+def show_cards(songs, where):
+    """Show songs as cards, 3 in a row, with a Play button."""
+    for start in range(0, len(songs), 3):
+        columns = st.columns(3)
+        for column, song in zip(columns, songs[start:start + 3]):
+            title, movie = song["name"].rstrip(")").split(" (", 1)
+            playing = st.session_state.playing == song
+            liked = song["name"] in st.session_state.liked
+            with column:
+                st.markdown(
+                    f'<div class="card {"active" if playing else ""}">'
+                    f'<div class="cover" style="background-image:url({cover(song)}),'
+                    f'linear-gradient(135deg,var(--accent),var(--bg))"></div>'
+                    f'<div class="song">{title}</div>'
+                    f'<div class="movie">{movie} {"💙" if liked else ""}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    "⏸" if playing else "▶",
+                    key=f"play_{where}_{song['name']}",
+                    on_click=play, args=(song,),
+                )
+
+
+def show_player():
+    song = st.session_state.playing
+    if song:
+        st.markdown(
+            f'<div class="now">🎧 NOW PLAYING<br><b>{song["name"]}</b></div>',
+            unsafe_allow_html=True,
+        )
+        st.video(song["link"], autoplay=True)
+        liked = song["name"] in st.session_state.liked
+        st.button(
+            "💙 Liked" if liked else "🤍 Like", key="like_now",
+            on_click=toggle_like, args=(song["name"],),
         )
 
-    names = [song["name"] for song in songs]
-    choice = st.radio("Select a song to play:", names, key=key)
-    song = songs[names.index(choice)]
-
-    if song["link"]:
-        st.video(song["link"])
-    else:
-        st.info("No video link added yet for this song.")
-        search = "https://www.youtube.com/results?search_query=" + quote_plus(choice)
-        st.link_button("🔎 Find on YouTube", search)
-
 
 # ---------------------------------------------------------------
-# 5. PAGE DESIGN
+# 5. PAGE DESIGN (light colors, music-app style)
 # ---------------------------------------------------------------
-st.set_page_config(page_title="Mood Music", page_icon="🎶", layout="centered")
+st.set_page_config(page_title="MoodTunes", page_icon="🎧", layout="wide")
 
 st.markdown(
     """
     <style>
-    .stApp { background: linear-gradient(160deg, #dff1ff, #ece6ff, #ffffff); }
-    .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label { color: #2d2a55; }
-    .stApp h1 { text-align: center; }
-    .stApp button, .stApp a[data-testid^="stBaseLinkButton"] {
-        background: #ffffff; border: 2px solid #b9a7f5;
+    :root { --bg: #d6efff; --accent: #9edcff; }
+    .stApp { background: linear-gradient(180deg, var(--bg) 0%, #ffffff 75%); }
+    header[data-testid="stHeader"] { background: transparent; }
+    [data-testid="stSidebar"] { background: var(--bg); }
+    .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label, .stApp li,
+    [data-testid="stSidebar"] * { color: #10233f; }
+
+    .stApp button, .stApp button:hover, .stApp button:focus, .stApp button:active { background: var(--accent) !important; border: none; border-radius: 30px; font-weight: 700; }
+    .stApp button p, .stApp button span { color: #10233f; }
+    .stApp button:hover { filter: brightness(0.96); }
+
+    .stApp [data-testid="stForm"] { border: none; padding: 0; }
+    .stApp [data-baseweb="input"], .stApp [data-baseweb="base-input"], .stApp input {
+        background: #ffffff !important; color: #10233f !important; border-radius: 30px;
     }
+    .stApp input::placeholder { color: #66708f !important; }
+
+    .hero { background: var(--accent); border-radius: 18px; padding: 28px; margin: 12px 0; }
+    .stApp .hero div { color: #10233f; }
+    .hero .big { font-size: 40px; font-weight: 800; }
     .card {
-        background: #ffffff; border: 2px solid #cbbcff; border-radius: 16px;
-        padding: 16px; text-align: center; min-height: 130px; margin-bottom: 10px;
-        color: #2d2a55; font-weight: 600;
-        box-shadow: 0 4px 12px rgba(120, 100, 200, 0.18);
+        background: #ffffff; border-radius: 14px; padding: 12px; margin-bottom: 8px;
+        border: 2px solid transparent; box-shadow: 0 4px 14px rgba(16, 35, 63, 0.14);
+    }
+    .card:hover { transform: translateY(-4px); }
+    .card.active { border-color: var(--accent); }
+    .cover { height: 140px; border-radius: 10px; background-size: cover; background-position: center; }
+    .song { color: #10233f; font-weight: 700; margin-top: 8px; min-height: 48px; }
+    .movie { color: #5b6b87; font-size: 14px; min-height: 42px; }
+    .note, .now {
+        background: #ffffff; border-left: 5px solid var(--accent); border-radius: 10px;
+        padding: 14px; margin: 10px 0; color: #10233f;
+    }
+    .bar { background: var(--accent); height: 22px; border-radius: 12px; margin-bottom: 12px; }
+    /* menu as light pills instead of dark circles */
+    [data-testid="stRadioOption"] > div > div:first-child { display: none; }
+    [data-testid="stRadioOption"] {
+        background: #ffffff; border-radius: 30px; padding: 8px 16px; margin-bottom: 8px;
+    }
+    [data-testid="stRadioOption"][data-selected="true"] { background: var(--accent); }
+    .stApp [data-testid="stTextInputRootElement"] {
+        background: #ffffff !important; border-color: var(--accent) !important; border-radius: 30px;
     }
     </style>
     """,
@@ -261,19 +343,22 @@ st.markdown(
 )
 
 # Session memory (cleared when the page is refreshed)
-if "history" not in st.session_state:
-    st.session_state.history = []
-if "mood" not in st.session_state:
-    st.session_state.mood = None
-if "surprise" not in st.session_state:
-    st.session_state.surprise = None
+for name, value in {"history": [], "liked": [], "mood": None, "playing": None}.items():
+    if name not in st.session_state:
+        st.session_state[name] = value
 
-st.title("🎶 AI Mood Detection & Hindi Music Recommender")
+# ---------------------------------------------------------------
+# 6. SIDEBAR MENU
+# ---------------------------------------------------------------
+st.sidebar.markdown("## 🎧 MoodTunes")
+page = st.sidebar.radio(
+    "Menu", ["🏠 Home", "💙 Liked Songs", "📊 My Moods"], label_visibility="collapsed"
+)
 
-home_tab, history_tab = st.tabs(["🏠 Detect Mood", "📊 History & Chart"])
+# ---------------- Home page ----------------
+if page == "🏠 Home":
+    st.title("AI Mood Detection & Hindi Music Recommender")
 
-# ---------------- Home tab ----------------
-with home_tab:
     with st.form("mood_form"):
         text = st.text_input(
             "How are you feeling? (English or Hinglish)",
@@ -282,60 +367,89 @@ with home_tab:
         submitted = st.form_submit_button("✨ Detect My Mood")
 
     if submitted:
-        st.session_state.surprise = None
+        st.session_state.playing = None
         if not text.strip():
             st.session_state.mood = None
-            st.warning("🙂 Please type a word or a sentence first.")
+            note("🙂 Please type a word or a sentence first.")
         else:
             mood = predict_mood(text)
             st.session_state.mood = mood
             if mood is None:
-                st.warning("🤔 I could not understand your mood. Try: 'I am sad'.")
+                note("🤔 I could not understand your mood. Try: 'I am sad'.")
             else:
                 st.session_state.history.append(mood)
 
     mood = st.session_state.mood
     if mood:
-        st.subheader(f"Your mood: {mood} {MOODS[mood]['emoji']}")
-        st.success(MOODS[mood]["message"])
-        show_songs(mood, key=f"main_{mood}")
-
-        if st.button("🎲 Surprise Me"):
-            st.session_state.surprise = random.choice(MOODS[mood]["songs"])
-
-        surprise = st.session_state.surprise
-        if surprise:
-            st.markdown(f"### 🎁 {surprise['name']}")
-            if surprise["link"]:
-                st.video(surprise["link"])
-            else:
-                st.info("No video link added yet for this song.")
-
-        st.divider()
-        st.subheader("🔄 Want to change your mood?")
-        others = [name for name in MOODS if name != mood]
-        new_mood = st.selectbox(
-            "Choose the mood you want:", others, index=None, placeholder="Select a mood"
+        info = MOODS[mood]
+        st.markdown(
+            f'<div class="hero">'
+            f'<div>{THEMES[mood][2]} YOUR MOOD PLAYLIST</div>'
+            f'<div class="big">{info["emoji"]} {mood}</div>'
+            f'<div>{info["message"]}</div></div>',
+            unsafe_allow_html=True,
         )
-        if new_mood:
-            st.success(MOODS[new_mood]["message"])
-            show_songs(new_mood, key=f"switch_{new_mood}")
+        show_player()
+        show_cards(info["songs"], "main")
 
-# ---------------- History tab ----------------
-with history_tab:
+        if mood == "Sad":
+            st.subheader("🪜 Mood Lift Journey")
+            note("Step by step: first feel it, then relax, then smile.")
+            journey = [MOODS[m]["songs"][0] for m in ["Sad", "Relaxed", "Happy"]]
+            show_cards(journey, "journey")
+
+    st.subheader("🔄 Want to change your mood?" if mood else "🎛️ Or pick a mood")
+    columns = st.columns(4)
+    others = [name for name in MOODS if name != mood]
+    for number, name in enumerate(others):
+        columns[number % 4].button(
+            f"{MOODS[name]['emoji']} {name}", key=f"tile_{name}",
+            on_click=switch_mood, args=(name,), use_container_width=True,
+        )
+
+# ---------------- Liked Songs page ----------------
+elif page == "💙 Liked Songs":
+    st.title("💙 Liked Songs")
+    liked = [song for song in all_songs() if song["name"] in st.session_state.liked]
+    if not liked:
+        note("No liked songs yet. Play a song, then press 🤍 Like.")
+    else:
+        show_player()
+        show_cards(liked, "liked")
+
+# ---------------- History and chart page ----------------
+else:
+    st.title("📊 My Moods")
     history = st.session_state.history
 
     if not history:
-        st.info("No moods detected yet.")
+        note("No moods detected yet.")
     else:
         st.subheader("🕘 Last 5 Moods")
         for number, past_mood in enumerate(reversed(history[-5:]), start=1):
-            st.write(f"{number}. {past_mood} {MOODS[past_mood]['emoji']}")
+            note(f"{number}. {MOODS[past_mood]['emoji']} {past_mood}")
 
-        st.subheader("📊 Mood Distribution")
-        counts = pd.Series(history).value_counts().reset_index()
-        counts.columns = ["Mood", "Count"]
-        st.bar_chart(counts, x="Mood", y="Count", color="#8f7ae5")
+        st.subheader("📈 Mood Distribution")
+        counts = pd.Series(history).value_counts()  # Pandas counts each mood
+        for name, count in counts.items():
+            width = int(count / counts.max() * 100)
+            st.markdown(
+                f"{MOODS[name]['emoji']} **{name}**: {count}"
+                f'<div class="bar" style="width:{width}%"></div>',
+                unsafe_allow_html=True,
+            )
 
-        # on_click runs before the page redraws, so the screen updates at once
         st.button("🗑️ Clear History", on_click=history.clear)
+
+# Shown last, so the numbers are always up to date
+st.sidebar.markdown("---")
+st.sidebar.markdown(f"**Moods detected:** {len(st.session_state.history)}")
+st.sidebar.markdown(f"**Liked songs:** {len(st.session_state.liked)}")
+
+# Change page colors to match the mood (also shown last)
+mood = st.session_state.mood
+background, accent, _ = THEMES[mood] if mood else SKY_THEME
+st.markdown(
+    f"<style>:root {{ --bg: {background}; --accent: {accent}; }}</style>",
+    unsafe_allow_html=True,
+)
